@@ -19,6 +19,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -62,18 +63,17 @@ class WebVideoPlaybackService : Service() {
     private var pressCheck: Job? = null
     private var uncheckedPress: EarphonePress? = null
     private val soundOutput = SoundOutput()
-    private val soundWatch =
-        object : AudioManager.AudioPlaybackCallback() {
-            override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) = soundOutput.onOutputs(configs.size)
-        }
+    private var soundWatch: AudioOutputWatcher? = null
 
     override fun onCreate() {
         super.onCreate()
         running = true
         createChannel()
-        val audio = getSystemService(AudioManager::class.java)
-        soundOutput.onOutputs(audio.activePlaybackConfigurations.size)
-        audio.registerAudioPlaybackCallback(soundWatch, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(AudioManager::class.java)?.let { audio ->
+                soundWatch = AudioOutputWatcher(audio, soundOutput).apply { start() }
+            }
+        }
         session =
             MediaSessionCompat(this, "DualSubReplay").apply {
                 setCallback(
@@ -124,7 +124,10 @@ class WebVideoPlaybackService : Service() {
 
     override fun onDestroy() {
         running = false
-        getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(soundWatch)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            soundWatch?.stop()
+        }
+        soundWatch = null
         scope.cancel()
         session.isActive = false
         session.release()
@@ -356,6 +359,24 @@ class WebVideoPlaybackService : Service() {
                 uncheckedPress = null
                 EarphonePressLog.Shared.onChecked(press, WebVideoBridge.lastAnswer, WebVideoBridge.playback.value)
             }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private class AudioOutputWatcher(
+        private val audio: AudioManager,
+        private val soundOutput: SoundOutput,
+    ) {
+        private val callback =
+            object : AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) = soundOutput.onOutputs(configs.size)
+            }
+
+        fun start() {
+            soundOutput.onOutputs(audio.activePlaybackConfigurations.size)
+            audio.registerAudioPlaybackCallback(callback, null)
+        }
+
+        fun stop() = audio.unregisterAudioPlaybackCallback(callback)
     }
 
     companion object {

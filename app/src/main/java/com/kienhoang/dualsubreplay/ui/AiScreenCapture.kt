@@ -2,10 +2,15 @@ package com.kienhoang.dualsubreplay.ui
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
 import android.view.PixelCopy
+import android.view.View
+import android.view.Window
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -57,7 +62,7 @@ internal class AiScreenCapture {
                 hidden = true
                 try {
                     repeat(HIDDEN_FRAMES) { awaitFrame() }
-                    copyWindow(activity, decor.width, decor.height)
+                    copyWindow(activity, decor, decor.width, decor.height)
                 } finally {
                     hidden = false
                 }
@@ -85,26 +90,38 @@ internal class AiScreenCapture {
 
     private suspend fun copyWindow(
         activity: Activity,
+        decor: View,
         width: Int,
         height: Int,
     ): Bitmap? {
         val window = activity.window ?: return null
         val bitmap = createBitmap(width, height)
         val copied =
-            suspendCancellableCoroutine { continuation ->
-                try {
-                    PixelCopy.request(
-                        window,
-                        bitmap,
-                        { result -> if (continuation.isActive) continuation.resume(result == PixelCopy.SUCCESS) },
-                        Handler(Looper.getMainLooper()),
-                    )
-                } catch (_: IllegalArgumentException) {
-                    // The window has no surface yet, or lost it.
-                    continuation.resume(false)
-                }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                copyWindowWithPixelCopy(window, bitmap)
+            } else {
+                runCatching { decor.draw(Canvas(bitmap)) }.isSuccess
             }
         if (!copied) bitmap.recycle()
         return bitmap.takeIf { copied }
     }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private suspend fun copyWindowWithPixelCopy(
+        window: Window,
+        bitmap: Bitmap,
+    ): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            try {
+                PixelCopy.request(
+                    window,
+                    bitmap,
+                    { result -> if (continuation.isActive) continuation.resume(result == PixelCopy.SUCCESS) },
+                    Handler(Looper.getMainLooper()),
+                )
+            } catch (_: IllegalArgumentException) {
+                // The window has no surface yet, or lost it.
+                continuation.resume(false)
+            }
+        }
 }

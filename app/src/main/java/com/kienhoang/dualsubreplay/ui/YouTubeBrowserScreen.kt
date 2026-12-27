@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -66,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.kienhoang.dualsubreplay.BuildConfig
@@ -272,11 +274,17 @@ private fun openExternalHttpsUrl(context: android.content.Context, url: String) 
     }
 }
 
+internal fun WebSettings.enableSafeBrowsingIfSupported() {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+        WebSettingsCompat.setSafeBrowsingEnabled(this, true)
+    }
+}
+
 internal fun WebSettings.applyEmbeddedSecurityPolicy() {
     allowFileAccess = false
     allowContentAccess = false
     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-    safeBrowsingEnabled = true
+    enableSafeBrowsingIfSupported()
 }
 
 internal fun hasAuthenticatedYouTubeCookie(cookieHeader: String?): Boolean {
@@ -536,6 +544,14 @@ internal fun SingleYouTubePage(
     }
 
     var fullscreenSession by remember { mutableStateOf<WebFullscreenSession?>(null) }
+
+    fun hideFullscreen() {
+        youtubeFullscreenActive.value = false
+        val session = fullscreenSession ?: return
+        fullscreenSession = null
+        (session.view.parent as? ViewGroup)?.removeView(session.view)
+        runCatching { session.callback.onCustomViewHidden() }
+    }
     var pageLoads by remember { mutableIntStateOf(0) }
     var googleSignInInProgress by remember { mutableStateOf(false) }
     var signInStartedWithCookies by remember { mutableStateOf(false) }
@@ -568,7 +584,7 @@ internal fun SingleYouTubePage(
 
     val webView = remember(webViewGeneration) {
         if (BuildConfig.DEBUG) {
-            val packageInfo = WebView.getCurrentWebViewPackage()
+            val packageInfo = WebViewCompat.getCurrentWebViewPackage(context)
             Log.d(
                 BROWSER_LOG_TAG,
                 "WebView=${packageInfo?.packageName ?: "unknown"}/${packageInfo?.versionName ?: "unknown"}",
@@ -612,13 +628,7 @@ internal fun SingleYouTubePage(
                     if (isVideoSiteUrl(url)) tabActions?.pageTitle?.invoke(url, title)
                 }
 
-                override fun onHideCustomView() {
-                    youtubeFullscreenActive.value = false
-                    val session = fullscreenSession ?: return
-                    fullscreenSession = null
-                    (session.view.parent as? ViewGroup)?.removeView(session.view)
-                    runCatching { session.callback.onCustomViewHidden() }
-                }
+                override fun onHideCustomView() = hideFullscreen()
             }
             cookies.setAcceptCookie(true)
             cookies.setAcceptThirdPartyCookies(this, true)
@@ -805,7 +815,7 @@ internal fun SingleYouTubePage(
                     detail: RenderProcessGoneDetail,
                 ): Boolean {
                     finishOfflineRetry()
-                    val crashed = detail.didCrash()
+                    val crashed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail.didCrash()
                     val message = if (crashed) {
                         "The Android WebView renderer crashed."
                     } else {
@@ -1143,7 +1153,7 @@ internal fun SingleYouTubePage(
             youtubeNativeDialogVisible.value = false
             youtubeFullscreenActive.value = false
             youtubePlayerFrame.value = null
-            webView.webChromeClient?.onHideCustomView()
+            hideFullscreen()
             if (webView.url.orEmpty().let(::isYouTubeWebUrl)) {
                 webView.evaluateJavascript(webLiveCaptionConfigurationScript(enabled = false), null)
             }
@@ -1209,7 +1219,7 @@ internal fun SingleYouTubePage(
 
     fullscreenSession?.let { session ->
         Dialog(
-            onDismissRequest = { webView.webChromeClient?.onHideCustomView() },
+            onDismissRequest = ::hideFullscreen,
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,

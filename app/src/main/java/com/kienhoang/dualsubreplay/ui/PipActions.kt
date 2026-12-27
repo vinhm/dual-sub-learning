@@ -7,9 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.webkit.WebView
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -36,11 +38,13 @@ internal fun supportedPipActions(
 
 private fun PipAction.intentName(context: Context) = "${context.packageName}.pip.$name"
 
+@RequiresApi(Build.VERSION_CODES.O)
 internal fun ComponentActivity.remoteSupportedPipActions(playing: Boolean): List<RemoteAction> =
     supportedPipActions(playing, maxNumPictureInPictureActions).map { action ->
         buildRemoteAction(action)
     }
 
+@RequiresApi(Build.VERSION_CODES.O)
 private fun ComponentActivity.buildRemoteAction(action: PipAction): RemoteAction {
     val intent = Intent(action.intentName(this)).setPackage(packageName)
     val pending = PendingIntent.getBroadcast(this, action.ordinal, intent, PendingIntent.FLAG_IMMUTABLE)

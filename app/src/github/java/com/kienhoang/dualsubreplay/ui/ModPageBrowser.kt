@@ -257,7 +257,7 @@ private fun modPageWebView(
         allowContentAccess = false
         javaScriptCanOpenWindowsAutomatically = false
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        safeBrowsingEnabled = true
+        enableSafeBrowsingIfSupported()
         setSupportMultipleWindows(false)
         setGeolocationEnabled(false)
     }

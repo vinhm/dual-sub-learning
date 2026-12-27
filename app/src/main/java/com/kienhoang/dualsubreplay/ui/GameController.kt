@@ -1,5 +1,6 @@
 package com.kienhoang.dualsubreplay.ui
 
+import android.os.Build
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
@@ -265,7 +266,11 @@ internal class GameControllerWindowCallback(
         deviceId: Int,
     ) = window.onProvideKeyboardShortcuts(data, menu, deviceId)
 
-    override fun onPointerCaptureChanged(hasCapture: Boolean) = window.onPointerCaptureChanged(hasCapture)
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.onPointerCaptureChanged(hasCapture)
+        }
+    }
 }
 
 /** Call inside a Dialog: its window hands game controller buttons to the video, as the activity's does. */
