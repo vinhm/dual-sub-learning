@@ -3,6 +3,7 @@ package com.kienhoang.dualsubreplay.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.MediaPlayer
+import android.os.Build
 import android.view.SurfaceHolder
 import android.widget.VideoView
 
@@ -164,7 +165,13 @@ internal class LocalVideoView(
 
     override fun seekTo(msec: Int) {
         place.movedTo(msec.toLong())
-        player?.takeIf { place.ready }?.seekTo(place.positionMs, MediaPlayer.SEEK_CLOSEST)
+        player?.takeIf { place.ready }?.let { active ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                active.seekTo(place.positionMs, MediaPlayer.SEEK_CLOSEST)
+            } else {
+                active.seekTo(msec)
+            }
+        }
     }
 
     override fun start() {

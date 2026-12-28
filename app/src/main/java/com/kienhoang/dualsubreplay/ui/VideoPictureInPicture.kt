@@ -9,6 +9,7 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalTextStyle
@@ -52,7 +53,16 @@ internal fun rememberVideoWindow(): VideoWindow {
     return window
 }
 
-internal fun ComponentActivity.supportsVideoPip(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+internal fun supportsVideoPip(
+    sdkInt: Int,
+    hasPipFeature: Boolean,
+): Boolean = sdkInt >= Build.VERSION_CODES.O && hasPipFeature
+
+internal fun ComponentActivity.supportsVideoPip(): Boolean =
+    supportsVideoPip(
+        sdkInt = Build.VERSION.SDK_INT,
+        hasPipFeature = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
+    )
 
 /** True for general http/https web pages that are not YouTube (YouTube mobile web pauses PiP playback). */
 internal fun isSupportedWebPipUrl(url: String): Boolean {
@@ -103,6 +113,7 @@ private fun viewSourceRectHint(view: View): Rect? {
     return rect.takeIf { view.getGlobalVisibleRect(it) && !it.isEmpty }
 }
 
+@RequiresApi(Build.VERSION_CODES.O)
 private fun buildSupportedPipParams(
     activity: ComponentActivity,
     ready: Boolean,
@@ -121,6 +132,7 @@ private fun buildSupportedPipParams(
     return builder.build()
 }
 
+@RequiresApi(Build.VERSION_CODES.O)
 @Composable
 private fun ApplySupportedPipParams(
     activity: ComponentActivity,
@@ -168,7 +180,7 @@ internal fun BindLocalVideoPip(
 ) {
     val window = LocalVideoWindow.current ?: return
     val activity = LocalContext.current.findActivity() as? ComponentActivity ?: return
-    if (!remember(activity) { activity.supportsVideoPip() }) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !remember(activity) { activity.supportsVideoPip() }) return
     val enabled by rememberAutoPip()
     val ready = canLocalVideoPip(enabled, LocalTvLayout.current, playing)
     val aspect = remember(width, height) { pipAspectRatio(width, height) }
@@ -189,7 +201,7 @@ internal fun BindWebVideoPip(
 ) {
     val window = LocalVideoWindow.current ?: return
     val activity = LocalContext.current.findActivity() as? ComponentActivity ?: return
-    if (!remember(activity) { activity.supportsVideoPip() }) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !remember(activity) { activity.supportsVideoPip() }) return
     val enabled by rememberAutoPip()
     val ready = canWebVideoPip(enabled, LocalTvLayout.current, hasVideo, paused, url)
     val aspect = Rational(DEFAULT_PIP_ASPECT_WIDTH, DEFAULT_PIP_ASPECT_HEIGHT)

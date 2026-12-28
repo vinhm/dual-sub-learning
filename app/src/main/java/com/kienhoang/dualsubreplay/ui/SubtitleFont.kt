@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -251,8 +252,16 @@ internal object SubtitleFonts {
     private fun folder(context: Context) = File(context.filesDir, SUBTITLE_FONT_DIRECTORY)
 
     /** Null for a file Android can't read as a font; some versions answer with an exception. */
-    private fun typefaceOf(file: File): Typeface? =
-        if (file.length() == 0L) null else runCatching { Typeface.Builder(file).build() }.getOrNull()
+    private fun typefaceOf(file: File): Typeface? {
+        if (file.length() == 0L) return null
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Typeface.Builder(file).build()
+            } else {
+                Typeface.createFromFile(file)
+            }
+        }.getOrNull()
+    }
 }
 
 /** The learner's own font for the subtitle lines, or null for the app's; `DualSubTheme` provides it from the setting. */

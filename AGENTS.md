@@ -8,7 +8,7 @@ Before you start any request, draft, plan or PR, the owner's own included, ask w
 
 ## Project & commands
 
-Android app (`:app`, `com.kienhoang.dualsubreplay`) + test-only `:benchmark`: Kotlin, Jetpack Compose / Material 3, Gradle wrapper, JDK 17, compileSdk 37.2, targetSdk 36, minSdk 26. Browser extension in `browser-extension/` ([context](docs/project/browser-extension.md), `release:skip` when extension-only; Android PRs need not update it).
+Android app (`:app`, `com.kienhoang.dualsubreplay`) + test-only `:benchmark`: Kotlin, Jetpack Compose / Material 3, Gradle wrapper, JDK 17, compileSdk 37.2, targetSdk 36, minSdk 24. Browser extension in `browser-extension/` ([context](docs/project/browser-extension.md), `release:skip` when extension-only; Android PRs need not update it).
 
 ```powershell
 # Locally, run only the tests for what you changed (Windows: .\gradlew.bat)

@@ -744,7 +744,9 @@ internal object AppUpdater {
                 PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(context.packageName)
                     setSize(file.length())
-                    setInstallReason(PackageManager.INSTALL_REASON_USER)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        setInstallReason(PackageManager.INSTALL_REASON_USER)
+                    }
                     // An app updating itself may skip Android's confirmation on Android 12 and newer.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)

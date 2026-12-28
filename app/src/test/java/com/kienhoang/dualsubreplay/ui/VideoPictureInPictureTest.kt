@@ -1,5 +1,6 @@
 package com.kienhoang.dualsubreplay.ui
 
+import android.os.Build
 import com.kienhoang.dualsubreplay.data.SubtitleSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,5 +61,13 @@ class VideoPictureInPictureTest {
         assertEquals(listOf("Hello", "Hola"), localPipLines(state, segment, both))
         assertEquals(listOf("Hola", "Hello"), localPipLines(state.copy(translationPosition = TranslationPosition.ABOVE), segment, both))
         assertEquals(emptyList<String>(), localPipLines(state.copy(subtitlesClosedByUser = true), segment, both))
+    }
+
+    @Test
+    fun pictureInPictureRequiresAndroid8OrNewer() {
+        assertFalse(supportsVideoPip(Build.VERSION_CODES.N, hasPipFeature = true))
+        assertFalse(supportsVideoPip(Build.VERSION_CODES.N_MR1, hasPipFeature = true))
+        assertTrue(supportsVideoPip(Build.VERSION_CODES.O, hasPipFeature = true))
+        assertFalse(supportsVideoPip(Build.VERSION_CODES.O, hasPipFeature = false))
     }
 }

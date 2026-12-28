@@ -104,6 +104,7 @@ import com.kienhoang.dualsubreplay.ui.theme.FilterChip
 import com.kienhoang.dualsubreplay.ui.theme.IconButton
 import com.kienhoang.dualsubreplay.ui.theme.OutlinedButton
 import com.kienhoang.dualsubreplay.ui.theme.TextButton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONTokener
 
@@ -113,6 +114,11 @@ private val SUBTITLE_MIME_TYPES = arrayOf("text/*", "application/x-subrip", "app
 private data class GeneralWebFullscreen(
     val view: View,
     val callback: WebChromeClient.CustomViewCallback,
+)
+
+private data class GeneralWebViewHost(
+    val webView: WebView,
+    val hideFullscreen: () -> Unit,
 )
 
 /**
@@ -149,30 +155,9 @@ internal fun WebBrowserScreen(
 
     val onScreen = remember { MutableStateFlow(true) }
 
-    val session =
-        remember(account, exploreActions) {
-            lateinit var reader: WebBrowserSession
-            reader =
-                WebBrowserSession(
-                    actions = exploreActions,
-                    scope = scope,
-                    initialSource = state.sourcePreference,
-                    initialTarget = state.targetLanguage,
-                    onApplyBilingualDom = { map ->
-                        val run =
-                            map.keys
-                                .first()
-                                .substringBefore('_')
-                                .toIntOrNull()
-                        webViewRef?.evaluateJavascript(applyBilingualTranslationsScript(map)) { count ->
-                            if (run != null) reader.onRendered(run, count.toIntOrNull() ?: 0)
-                        }
-                    },
-                )
-            reader
-        }
+    val session = rememberWebBrowserSession(account, exploreActions, scope, state) { webViewRef }
 
-    val webView =
+    val (webView, hideFullscreen) =
         remember(account, session) {
             createGeneralWebView(
                 context = context,
@@ -218,6 +203,7 @@ internal fun WebBrowserScreen(
         session = session,
         onScreen = onScreen,
         fullscreenSession = fullscreenSession,
+        onHideFullscreen = hideFullscreen,
         canGoBack = canGoBack,
     )
 
@@ -233,10 +219,41 @@ internal fun WebBrowserScreen(
             canGoForward = canGoForward,
             loadProgress = loadProgress,
             fullscreenSession = fullscreenSession,
+            onHideFullscreen = hideFullscreen,
             modifier = modifier,
         )
     }
 }
+
+@Composable
+private fun rememberWebBrowserSession(
+    account: Int,
+    exploreActions: ExploreActions,
+    scope: CoroutineScope,
+    state: DualSubUiState,
+    webView: () -> WebView?,
+): WebBrowserSession =
+    remember(account, exploreActions) {
+        lateinit var reader: WebBrowserSession
+        reader =
+            WebBrowserSession(
+                actions = exploreActions,
+                scope = scope,
+                initialSource = state.sourcePreference,
+                initialTarget = state.targetLanguage,
+                onApplyBilingualDom = { map ->
+                    val run =
+                        map.keys
+                            .first()
+                            .substringBefore('_')
+                            .toIntOrNull()
+                    webView()?.evaluateJavascript(applyBilingualTranslationsScript(map)) { count ->
+                        if (run != null) reader.onRendered(run, count.toIntOrNull() ?: 0)
+                    }
+                },
+            )
+        reader
+    }
 
 /**
  * The tap bar for a web page's subtitles, with the page's own video, languages and lines: the app's
@@ -282,6 +299,7 @@ private fun WebBrowserLifecycle(
     session: WebBrowserSession,
     onScreen: MutableStateFlow<Boolean>,
     fullscreenSession: GeneralWebFullscreen?,
+    onHideFullscreen: () -> Unit,
     canGoBack: Boolean,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -315,7 +333,7 @@ private fun WebBrowserLifecycle(
     }
     BackHandler(enabled = fullscreenSession != null || canGoBack) {
         if (fullscreenSession != null) {
-            webView.webChromeClient?.onHideCustomView()
+            onHideFullscreen()
         } else if (webView.canGoBack()) {
             webView.goBack()
         }
@@ -334,6 +352,7 @@ private fun WebBrowserContent(
     canGoForward: Boolean,
     loadProgress: Int,
     fullscreenSession: GeneralWebFullscreen?,
+    onHideFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -430,7 +449,7 @@ private fun WebBrowserContent(
             targetLanguage = session.targetLanguage,
             onReplay = { overlaySegment?.let(replayLine) },
             onWordClick = onWord,
-            onDismiss = { webView.webChromeClient?.onHideCustomView() },
+            onDismiss = onHideFullscreen,
         )
     }
 }
@@ -446,88 +465,93 @@ private fun createGeneralWebView(
     onTitle: (url: String, title: String?) -> Unit,
     onProgress: (Int) -> Unit,
     onFullscreenChange: (GeneralWebFullscreen?) -> Unit,
-): WebView {
+): GeneralWebViewHost {
     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
     val mainHandler = Handler(Looper.getMainLooper())
     var currentFullscreen: GeneralWebFullscreen? = null
-    return WebView(context).apply {
-        useTabAccount(account)
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        configureGeneralWebSettings(settings)
-        cookies.setAcceptCookie(true)
-        cookies.setAcceptThirdPartyCookies(this, true)
-        addJavascriptInterface(WebBrowserJsBridge(mainHandler, session), WEB_BROWSER_BRIDGE_NAME)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(this, WEB_BROWSER_VIDEO_HOOK_SCRIPT, ALL_HTTPS_ORIGINS)
-        }
-        webChromeClient =
-            object : WebChromeClient() {
-                override fun onPermissionRequest(request: PermissionRequest) {
-                    val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }.toTypedArray()
-                    if (allowed.isNotEmpty()) request.grant(allowed) else request.deny()
-                }
 
-                override fun onProgressChanged(
-                    view: WebView,
-                    newProgress: Int,
-                ) = onProgress(newProgress)
+    fun hideFullscreen() {
+        val active = currentFullscreen ?: return
+        currentFullscreen = null
+        onFullscreenChange(null)
+        (active.view.parent as? ViewGroup)?.removeView(active.view)
+        runCatching { active.callback.onCustomViewHidden() }
+    }
 
-                override fun onReceivedTitle(
-                    view: WebView,
-                    title: String?,
-                ) = onTitle(view.url.orEmpty(), title)
-
-                override fun onShowCustomView(
-                    view: View,
-                    callback: CustomViewCallback,
-                ) {
-                    currentFullscreen?.callback?.onCustomViewHidden()
-                    (view.parent as? ViewGroup)?.removeView(view)
-                    currentFullscreen = GeneralWebFullscreen(view, callback)
-                    onFullscreenChange(currentFullscreen)
-                }
-
-                override fun onHideCustomView() {
-                    val active = currentFullscreen ?: return
-                    currentFullscreen = null
-                    onFullscreenChange(null)
-                    (active.view.parent as? ViewGroup)?.removeView(active.view)
-                    runCatching { active.callback.onCustomViewHidden() }
-                }
+    val webView =
+        WebView(context).apply {
+            useTabAccount(account)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            configureGeneralWebSettings(settings)
+            cookies.setAcceptCookie(true)
+            cookies.setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(WebBrowserJsBridge(mainHandler, session), WEB_BROWSER_BRIDGE_NAME)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(this, WEB_BROWSER_VIDEO_HOOK_SCRIPT, ALL_HTTPS_ORIGINS)
             }
-        webViewClient =
-            object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView,
-                    request: WebResourceRequest,
-                ): Boolean {
-                    val url = request.url.toString()
-                    return !isWebBrowserUrl(url)
-                }
+            webChromeClient =
+                object : WebChromeClient() {
+                    override fun onPermissionRequest(request: PermissionRequest) {
+                        val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }.toTypedArray()
+                        if (allowed.isNotEmpty()) request.grant(allowed) else request.deny()
+                    }
 
-                override fun onPageStarted(
-                    view: WebView,
-                    url: String?,
-                    favicon: Bitmap?,
-                ) {
-                    session.onPageNavigated()
-                    onNavState(url.orEmpty(), view.canGoBack(), view.canGoForward())
-                }
+                    override fun onProgressChanged(
+                        view: WebView,
+                        newProgress: Int,
+                    ) = onProgress(newProgress)
 
-                override fun onPageFinished(
-                    view: WebView,
-                    url: String?,
-                ) {
-                    cookies.flush()
-                    onNavState(url.orEmpty(), view.canGoBack(), view.canGoForward())
-                    view.evaluateJavascript(WEB_BROWSER_VIDEO_HOOK_SCRIPT, null)
-                    if (url == view.url && url != null) {
-                        session.pageReady(url, view)
+                    override fun onReceivedTitle(
+                        view: WebView,
+                        title: String?,
+                    ) = onTitle(view.url.orEmpty(), title)
+
+                    override fun onShowCustomView(
+                        view: View,
+                        callback: CustomViewCallback,
+                    ) {
+                        currentFullscreen?.callback?.onCustomViewHidden()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        currentFullscreen = GeneralWebFullscreen(view, callback)
+                        onFullscreenChange(currentFullscreen)
+                    }
+
+                    override fun onHideCustomView() = hideFullscreen()
+                }
+            webViewClient =
+                object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): Boolean {
+                        val url = request.url.toString()
+                        return !isWebBrowserUrl(url)
+                    }
+
+                    override fun onPageStarted(
+                        view: WebView,
+                        url: String?,
+                        favicon: Bitmap?,
+                    ) {
+                        session.onPageNavigated()
+                        onNavState(url.orEmpty(), view.canGoBack(), view.canGoForward())
+                    }
+
+                    override fun onPageFinished(
+                        view: WebView,
+                        url: String?,
+                    ) {
+                        cookies.flush()
+                        onNavState(url.orEmpty(), view.canGoBack(), view.canGoForward())
+                        view.evaluateJavascript(WEB_BROWSER_VIDEO_HOOK_SCRIPT, null)
+                        if (url == view.url && url != null) {
+                            session.pageReady(url, view)
+                        }
                     }
                 }
-            }
-        loadUrl(initialUrl.takeIf(::isWebBrowserUrl) ?: WEB_BROWSER_HOME_URL)
-    }
+            loadUrl(initialUrl.takeIf(::isWebBrowserUrl) ?: WEB_BROWSER_HOME_URL)
+        }
+    return GeneralWebViewHost(webView, ::hideFullscreen)
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -536,7 +560,7 @@ private fun configureGeneralWebSettings(settings: WebSettings) {
     settings.domStorageEnabled = true
     settings.allowFileAccess = false
     settings.allowContentAccess = false
-    settings.safeBrowsingEnabled = true
+    settings.enableSafeBrowsingIfSupported()
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
     settings.mediaPlaybackRequiresUserGesture = false
     settings.useWideViewPort = true
